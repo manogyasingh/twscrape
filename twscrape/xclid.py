@@ -46,13 +46,42 @@ def script_url(k: str, v: str):
     return f"https://abs.twimg.com/responsive-web/client-web/{k}.{v}.js"
 
 
+def _parse_current_manifest(text: str):
+    match = re.search(
+        r'g\.u=e=>\(\((\{.*?\})\[e\]\|\|e\)\+"\."\+(\{.*?\})\[e\]\+"a\.js"\)',
+        text,
+        flags=re.DOTALL,
+    )
+    if not match:
+        return None
+
+    chunk_names = dict(re.findall(r'([0-9A-Za-z]+):"([^"]+)"', match.group(1)))
+    chunk_hashes = dict(re.findall(r'([0-9A-Za-z]+):"([^"]+)"', match.group(2)))
+    if not chunk_names or not chunk_hashes:
+        return None
+
+    return [
+        script_url(chunk_name, f"{chunk_hashes[chunk_id]}a")
+        for chunk_id, chunk_name in chunk_names.items()
+        if chunk_id in chunk_hashes
+    ]
+
+
 def get_scripts_list(text: str):
-    scripts = text.split('e=>e+"."+')[1].split('[e]+"a.js"')[0]
-    try:
-        for k, v in json.loads(scripts).items():
-            yield script_url(k, f"{v}a")
-    except json.decoder.JSONDecodeError as e:
-        raise Exception("Failed to parse scripts") from e
+    if 'e=>e+"."' in text:
+        scripts = text.split('e=>e+"."+')[1].split('[e]+"a.js"')[0]
+        try:
+            for k, v in json.loads(scripts).items():
+                yield script_url(k, f"{v}a")
+            return
+        except json.decoder.JSONDecodeError as e:
+            raise Exception("Failed to parse scripts") from e
+
+    scripts = _parse_current_manifest(text)
+    if scripts is None:
+        raise Exception("Failed to parse scripts")
+
+    yield from scripts
 
 
 # MARK: XClientTxId parsing
